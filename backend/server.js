@@ -10,7 +10,8 @@ const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
-    origin: "*",
+    origin: process.env.CORS_ORIGIN || "*",
+    methods: ["GET", "POST"],
   },
 });
 
@@ -68,6 +69,6 @@ io.on("connection", (socket) => {
   });
 });
 
-server.listen(5000, () => {
-  console.log("Server läuft auf Port 5000");
+server.listen(process.env.PORT || 5000, () => {
+  console.log("Server läuft");
 });

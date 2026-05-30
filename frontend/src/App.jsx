@@ -4,6 +4,9 @@ import socket from "./socket";
 function App() {
   const [roomId, setRoomId] = useState("");
   const [users, setUsers] = useState([]);
+  const [connected, setConnected] = useState(socket.connected);
+  const [joinedRoom, setJoinedRoom] = useState(null);
+  const [error, setError] = useState(null);
 
   const localVideoRef = useRef(null);
   const streamRef = useRef(null);
@@ -72,6 +75,26 @@ function App() {
 
   // ---------------- SOCKET ----------------
   useEffect(() => {
+    function onConnect() {
+      setConnected(true);
+      setError(null);
+    }
+
+    function onDisconnect(reason) {
+      setConnected(false);
+      if (reason !== "io client disconnect") {
+        setError("Connection lost. Reconnecting...");
+      }
+    }
+
+    function onConnectError(err) {
+      setError(`Connection failed: ${err.message}`);
+    }
+
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect_error", onConnectError);
+
     socket.on("users", (usersList) => {
       setUsers(usersList);
       if (!streamRef.current) return;
@@ -144,7 +167,14 @@ function App() {
     });
 
     return () => {
-      socket.removeAllListeners();
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect_error", onConnectError);
+      socket.off("users");
+      socket.off("offer");
+      socket.off("answer");
+      socket.off("ice-candidate");
+      socket.off("user-disconnected");
       Object.values(peersRef.current).forEach((peer) => peer.close());
       peersRef.current = {};
     };
@@ -153,20 +183,51 @@ function App() {
 
   // ---------------- JOIN ----------------
   const joinRoom = () => {
-    socket.emit("join-room", roomId);
+    if (!roomId.trim()) return;
+    if (!connected) {
+      setError("Not connected to server yet. Please wait...");
+      return;
+    }
+    setError(null);
+    setJoinedRoom(roomId.trim());
+    socket.emit("join-room", roomId.trim());
   };
 
   return (
     <div style={{ padding: 40 }}>
       <h1>Debate Platform</h1>
 
+      <div style={{ marginBottom: 16 }}>
+        <span
+          style={{
+            display: "inline-block",
+            width: 10,
+            height: 10,
+            borderRadius: "50%",
+            background: connected ? "#4caf50" : "#f44336",
+            marginRight: 8,
+          }}
+        />
+        {connected ? "Connected" : "Disconnected"}
+        {joinedRoom && <span style={{ marginLeft: 16 }}>Room: <strong>{joinedRoom}</strong></span>}
+      </div>
+
+      {error && (
+        <div style={{ color: "#f44336", marginBottom: 12 }}>
+          {error}
+        </div>
+      )}
+
       <input
         value={roomId}
         onChange={(e) => setRoomId(e.target.value)}
         placeholder="Room"
+        disabled={!connected}
       />
 
-      <button onClick={joinRoom}>Join</button>
+      <button onClick={joinRoom} disabled={!connected || !roomId.trim()}>
+        Join
+      </button>
 
       <h2>Ich</h2>
       <video
@@ -174,13 +235,14 @@ function App() {
         autoPlay
         playsInline
         muted
-        style={{ width: 200 }}
+        style={{ width: 200, background: "#111" }}
       />
 
       <h2>Andere Teilnehmer</h2>
 
-      {users.map((userId) => (
-        userId !== socket.id && (
+      {users
+        .filter((userId) => userId !== socket.id)
+        .map((userId) => (
           <video
             key={userId}
             id={userId}
@@ -192,8 +254,10 @@ function App() {
               border: "2px solid black",
             }}
           />
-        )
-      ))}
+        ))}
+      {users.filter((userId) => userId !== socket.id).length === 0 && joinedRoom && (
+        <p style={{ color: "#888" }}>Waiting for others to join...</p>
+      )}
     </div>
   );
 }
